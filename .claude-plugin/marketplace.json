@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "daniel-powers",
+  "description": "22 skills for building software with Claude Code — flow (shape → PRD → architect → implement), practice (TDD, clean code, Python), and Obsidian.",
+  "owner": {
+    "name": "Daniel Kosten",
+    "github": "danielkosten"
+  },
+  "plugins": [
+    {
+      "name": "daniel-powers",
+      "description": "22 general-purpose skills and guardrail hooks for Claude Code. Flow: shape, architect, to-prd, to-issues, triage, project-setup, session-cleanup, commit-pr, handoff, review. Practice: tdd, clean-codebase, python-automation, gemma-local, skill-audit. Obsidian: obsidian, obsidian-cli, obsidian-markdown, obsidian-bases, json-canvas, graphify, vault-tidy.",
+      "source": "./plugins/daniel-powers",
+      "version": "0.1.0"
+    }
+  ]
+}
