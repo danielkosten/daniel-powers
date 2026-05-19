@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# daniel-powers — `wt`: per-stream git worktree helper for parallel agents.
+# Each concurrent task gets its own worktree + branch off the default branch, so
+# parallel agents never share a working tree. See docs/parallel-agents.md.
+#
+#   wt new   <topic>           create ../<repo>-<topic> on branch <topic>
+#   wt list                    list worktrees + branches + which are active
+#   wt done  <topic> [--force] remove one worktree + branch — only once merged
+#   wt sweep [--apply]         report (or with --apply, remove) stale worktrees
+#                              + merged orphan branches; never touches live work
+#
+# Run from anywhere inside the repo or any of its worktrees. Bash 3.2 safe.
+set -euo pipefail
+
+die() { echo "wt: $*" >&2; exit 1; }
+
+command -v git >/dev/null 2>&1 || die "git not found"
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not inside a git repo"
+
+# The primary worktree is the first entry of `git worktree list`.
+primary=$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2; exit}')
+[ -n "$primary" ] || die "could not resolve the primary worktree"
+repo=$(basename "$primary")
+parent=$(dirname "$primary")
+
+defbranch=$(git -C "$primary" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || true)
+[ -n "$defbranch" ] || defbranch=main
+
+marker_path() {  # marker_path <worktree-abs-path>
+  printf '%s/dp-wt-active-%s' "${TMPDIR:-/tmp}" \
+    "$(printf '%s' "$1" | shasum 2>/dev/null | cut -c1-16)"
+}
+
+# is_merged <branch> — true if the branch's PR is merged. `gh` is authoritative
+# (it sees a squash / rebase merge that git ancestry cannot); ancestry is the
+# fallback when `gh` is absent. Caller should `git fetch` first for accuracy.
+is_merged() {
+  local b="$1" state
+  if command -v gh >/dev/null 2>&1; then
+    state=$(gh pr view "$b" --json state --jq .state 2>/dev/null || echo "")
+    [ "$state" = "MERGED" ] && return 0
+  fi
+  git -C "$primary" branch --merged "origin/$defbranch" 2>/dev/null \
+    | sed 's/^[* +]*//' | grep -qx "$b"
+}
+
+cmd_new() {
+  local topic="${1:-}"
+  [ -n "$topic" ] || die "usage: wt new <topic>"
+  # Kebab-only — a topic becomes both a branch name and a directory name.
+  case "$topic" in
+    *[!a-zA-Z0-9-]*) die "topic '$topic' must be kebab-case (letters, digits, dashes)" ;;
+  esac
+  local dest="$parent/$repo-$topic"
+  [ -e "$dest" ] && die "$dest already exists"
+  ! git -C "$primary" show-ref --verify --quiet "refs/heads/$topic" \
+    || die "branch '$topic' already exists"
+
+  git -C "$primary" fetch origin --quiet
+  git -C "$primary" worktree add "$dest" -b "$topic" "origin/$defbranch"
+  echo
+  echo "worktree:  $dest"
+  echo "branch:    $topic  (off origin/$defbranch)"
+  echo "next:      cd $dest"
+}
+
+cmd_list() {
+  local now path br m epoch active
+  now=$(date +%s)
+  while read -r path; do
+    [ -n "$path" ] || continue
+    br=$(git -C "$path" symbolic-ref --short HEAD 2>/dev/null || echo "(detached)")
+    m=$(marker_path "$path")
+    active="-"
+    if [ -f "$m" ]; then
+      epoch=$(cut -d' ' -f2 "$m" 2>/dev/null || echo 0)
+      [ -n "$epoch" ] && [ $(( now - epoch )) -lt 43200 ] && active="ACTIVE"
+    fi
+    printf '%-8s %-24s %s\n' "$active" "$br" "$path"
+  done < <(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2}')
+}
+
+cmd_done() {
+  local topic="${1:-}" force="${2:-}"
+  [ -n "$topic" ] || die "usage: wt done <topic> [--force]"
+  local dest="$parent/$repo-$topic"
+  git -C "$primary" show-ref --verify --quiet "refs/heads/$topic" || die "no branch '$topic'"
+
+  git -C "$primary" fetch origin --quiet 2>/dev/null || true
+  local merged=0
+  is_merged "$topic" && merged=1
+  if [ "$merged" -eq 0 ] && [ "$force" != "--force" ]; then
+    die "branch '$topic' not detected as merged — merge the PR first, or: wt done $topic --force"
+  fi
+
+  [ -d "$dest" ] && git -C "$primary" worktree remove "$dest" --force
+  git -C "$primary" branch -D "$topic" >/dev/null 2>&1 || true
+  rm -f "$(marker_path "$dest")"
+  if [ "$merged" -eq 1 ]; then
+    echo "removed worktree + branch '$topic' (merged)"
+  else
+    echo "removed worktree + branch '$topic' (forced — not detected as merged)"
+  fi
+}
+
+# Sweep: drop only what is unambiguously safe. A worktree with uncommitted
+# changes or an unmerged branch holds WORK — it is reported, never removed,
+# even with --apply. Dry-run by default; --apply performs the safe removals.
+cmd_sweep() {
+  local apply=0
+  [ "${1:-}" = "--apply" ] && apply=1
+  git -C "$primary" worktree prune 2>/dev/null || true
+  git -C "$primary" fetch origin --quiet 2>/dev/null || true
+
+  if [ "$apply" -eq 1 ]; then echo "=== wt sweep (apply) ==="
+  else echo "=== wt sweep (dry-run — re-run with --apply to act) ==="; fi
+
+  local path br dirty wt_branches
+  # --- stale linked worktrees ---
+  while read -r path; do
+    [ -n "$path" ] || continue
+    [ "$path" = "$primary" ] && continue
+    br=$(git -C "$path" symbolic-ref --short HEAD 2>/dev/null || echo "")
+    dirty=0
+    [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ] && dirty=1
+    if [ "$dirty" -eq 1 ]; then
+      echo "  KEEP    ${br:-?}  (uncommitted changes) — $path"
+    elif [ -z "$br" ] || ! is_merged "$br"; then
+      echo "  KEEP    ${br:-(detached)}  (branch not merged) — $path"
+    elif [ "$apply" -eq 1 ]; then
+      git -C "$primary" worktree remove "$path" --force
+      git -C "$primary" branch -D "$br" >/dev/null 2>&1 || true
+      rm -f "$(marker_path "$path")"
+      echo "  REMOVED $br  — $path"
+    else
+      echo "  remove  $br  (merged + clean) — $path"
+    fi
+  done < <(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2}')
+
+  # --- merged orphan branches (no worktree) ---
+  wt_branches=$(git worktree list --porcelain 2>/dev/null \
+    | awk '/^branch /{sub("refs/heads/","",$2); print $2}')
+  while read -r br; do
+    [ -n "$br" ] && [ "$br" != "$defbranch" ] || continue
+    printf '%s\n' "$wt_branches" | grep -qx "$br" && continue
+    if is_merged "$br"; then
+      if [ "$apply" -eq 1 ]; then
+        git -C "$primary" branch -D "$br" >/dev/null 2>&1 \
+          && echo "  REMOVED branch $br  (merged, no worktree)"
+      else
+        echo "  delete  branch $br  (merged, no worktree)"
+      fi
+    else
+      echo "  KEEP    branch $br  (no worktree, not merged — wt done $br --force to drop)"
+    fi
+  done < <(git -C "$primary" branch --format='%(refname:short)')
+  echo "done."
+}
+
+case "${1:-}" in
+  new)   shift; cmd_new "$@" ;;
+  list)  cmd_list ;;
+  done)  shift; cmd_done "$@" ;;
+  sweep) shift; cmd_sweep "$@" ;;
+  ""|-h|--help|help) sed -n '6,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '${1}' — try: wt new|list|done|sweep" ;;
+esac
