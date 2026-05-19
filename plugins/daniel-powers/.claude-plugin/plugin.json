@@ -1,6 +1,6 @@
 {
   "name": "daniel-powers",
-  "description": "22 skills and guardrail hooks for building software with Claude Code.",
-  "version": "0.1.0",
+  "description": "25 skills, guardrail hooks, and a parallel-agent worktree workflow for building software with Claude Code.",
+  "version": "0.2.0",
   "author": "Daniel Kosten"
 }
