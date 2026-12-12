@@ -4,9 +4,15 @@
 # Why:  the shape flow only works if it is offered. A folder with no project
 #       contract is either real work missing its docs, or a scratch dir — this
 #       hook detects the first case and asks.
-# Silent in a scratch folder. Never blocks.
+# Silent in a scratch folder. Never blocks. At most once per day per folder, so
+# the same nudge does not repeat on every session start.
 
 dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+
+# Temp and scratch folders are never a project (agent scratchpads live there).
+case "$dir" in
+  /tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*) exit 0 ;;
+esac
 
 # Already scaffolded — a project contract present means nothing to do.
 # AGENTS.md and docs/adr/ both count: some repos carry AGENTS.md (the
@@ -17,9 +23,10 @@ for f in CLAUDE.md AGENTS.md; do
 done
 [ -d "$dir/docs/adr" ] && exit 0
 
-# Is this real work? Under ~/code|~/Code, OR a git repo, OR holds a build
-# manifest or source files within a couple of levels — not just the top dir,
-# so a project laid out under src/ is not misclassified as scratch (audit U19).
+# Is this real work? Inside a folder named code under your home folder, OR a
+# git repo, OR holds a build manifest or source files within a couple of
+# levels — not just the top dir, so a project laid out under src/ is not
+# misclassified as scratch.
 real=0
 case "$dir" in
   "$HOME"/code/*|"$HOME"/Code/*) real=1 ;;
@@ -37,6 +44,13 @@ if [ "$real" -eq 0 ]; then
   [ -n "$found" ] && real=1
 fi
 [ "$real" -eq 1 ] || exit 0
+
+# Once a day per folder: the marker holds the date it last spoke.
+today=$(date +%Y-%m-%d)
+mkey=$(printf '%s' "$dir" | shasum 2>/dev/null | cut -c1-16)
+marker="${TMPDIR:-/tmp}/powers-newproject-${mkey}"
+[ "$(cat "$marker" 2>/dev/null)" = "$today" ] && exit 0
+printf '%s\n' "$today" > "$marker" 2>/dev/null
 
 cat <<'EOF'
 <new-project>

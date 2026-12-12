@@ -1,0 +1,25 @@
+# pnpm-workspace.yaml — npm supply-chain safety gate.
+#
+# Why: compromised maintainers, malicious post-install scripts, and exotic
+# transitive deps are real and frequent. pnpm has the cleanest defences.
+#
+# minimumReleaseAge: 10080 minutes = 7 days. A newly-published version cannot
+# install until it has existed for 7 days. The lockfile is the real protection;
+# this gate only kicks in when a NEW version is resolved (e.g. `pnpm add foo`
+# or `pnpm update`).
+#
+# blockExoticSubdeps: blocks git/tarball-based transitive deps, which are a
+# common attack surface (no registry signing, no audit history).
+#
+# Machine-wide complement (one-time per computer):
+#   pnpm config set minimumReleaseAge 10080 --location=user
+#
+# If this is a monorepo, list workspace packages below. Single-package repos
+# leave `packages:` absent.
+
+minimumReleaseAge: 10080
+blockExoticSubdeps: true
+
+# packages:
+#   - "apps/*"
+#   - "packages/*"

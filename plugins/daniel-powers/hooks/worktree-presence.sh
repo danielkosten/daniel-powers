@@ -9,10 +9,17 @@
 #   one agent, and only while dead worktrees get cleared. See ADR 0017 +
 #   docs/parallel-agents.md.
 # Marker: ${TMPDIR}/dp-wt-active-<worktree-hash> holds "<session_id> <epoch>".
-#   Stale markers (>12h) are swept by sync-pull.sh, same as keep-going markers.
+#   Stale markers (>12h) are swept by this hook on every start.
+# Output: everything prints as ONE line ("worktrees: a; b"), so a session start
+#   stays quiet. Silent when there is nothing to say.
 # Self-guards: not a git repo / no git -> silent (exit 0). Bash 3.2 safe.
 
 input=$(cat)
+# Every part adds a phrase; flush prints them as one line on exit.
+msgs=""
+say() { msgs="${msgs:+$msgs; }$1"; }
+flush() { [ -z "$msgs" ] || printf 'worktrees: %s\n' "$msgs"; }
+trap flush EXIT
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json-field.sh"
 cwd=$(json_field "$input" cwd)
 session=$(json_field "$input" session_id); [ -n "$session" ] || session="default"
@@ -24,10 +31,7 @@ git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 # --- 1. Clutter nag — fires from anywhere in the repo or its worktrees. ------
 linked=$(( $(git -C "$cwd" worktree list 2>/dev/null | wc -l) - 1 ))
 if [ "$linked" -ge 4 ]; then
-  echo "<worktree-presence>"
-  echo "$linked linked worktrees — clutter risk. 'wt sweep' shows what is safe to"
-  echo "drop (merged + clean); 'wt sweep --apply' removes it. Live work is never touched."
-  echo "</worktree-presence>"
+  say "$linked linked worktrees, clutter risk; \`wt sweep\` shows what is safe to drop (merged + clean), \`wt sweep --apply\` removes it, live work is never touched"
 fi
 
 # --- 2. Presence warn — only when the session is inside a linked worktree. --
@@ -51,14 +55,12 @@ if [ -f "$marker" ]; then
   if [ -n "$prev_session" ] && [ "$prev_session" != "$session" ] \
      && [ -n "$prev_epoch" ] && [ $(( now - prev_epoch )) -lt 43200 ]; then
     age_min=$(( ( now - prev_epoch ) / 60 ))
-    echo "<worktree-presence>"
-    echo "Another agent session was active in this worktree ${age_min}m ago:"
-    echo "  $root"
-    echo "Two agents in one worktree collide just like a shared checkout."
-    echo "Coordinate, or spin a fresh one for this stream: wt new <topic>."
-    echo "</worktree-presence>"
+    say "another session was active in this worktree ${age_min}m ago; two agents in one worktree collide, so coordinate or \`wt new <topic>\`"
   fi
 fi
+
+# Sweep stale markers (>12h) so TMPDIR does not collect them.
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dp-wt-active-*' -mmin +720 -delete 2>/dev/null
 
 # Claim the worktree for this session.
 printf '%s %s\n' "$session" "$now" > "$marker" 2>/dev/null

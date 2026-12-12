@@ -1,7 +1,7 @@
 # 0017 — Worktrees, not a lock registry, for parallel agents
 
-**2026-05-19.** Daniel runs several agents at once, each building a PR, all in
-one checkout. A git checkout has exactly one branch, one working tree, one
+**2026-05-19.** When you run several agents at once, each building a PR, all in
+one checkout, they collide. A git checkout has exactly one branch, one working tree, one
 index — N agents in it stomp each other's branch and uncommitted edits, and one
 agent's commit scoops another's work. The fix had a real fork.
 
@@ -13,7 +13,7 @@ primary checkout (branching = a new stream → must be a worktree) and **warns**
 once per session on a direct default-branch edit; a `worktree-presence` hook
 warns when two agent sessions land in the *same* worktree.
 
-**Why not the lock registry.** Daniel's first instinct was a check for "is
+**Why not the lock registry.** The first instinct is a check for "is
 another agent working in this repo". A lock is a band-aid: it serialises the
 work you wanted parallel, and it is fragile (a crashed session leaks the lock).
 Worktrees remove the *reason* for a repo-level lock — separate working

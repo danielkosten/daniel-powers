@@ -140,7 +140,7 @@ Cost budget (M-series, 4-bit quant): ~0.7–1.0s per frame in a multi-image call
 7. **Audio caveats.** Trained on speech only — do not expect music ID, SFX labelling, or speaker diarisation to be reliable. Max 30s per call, hard limit.
 8. **Image caveats.** Clean-text OCR is solid. Stylised text, very low contrast, or heavily cropped targets are brittle — ask for confidence or ask it to list what's legible vs. unclear rather than forcing an answer.
 9. **Don't let the model cast the final verdict.** If your prompt asks for both factual booleans (`has_text_overlay`, `is_stable`) AND a summary verdict (`final_verdict: keep|reject`), Gemma 4 softens — it will observe `has_text_overlay: true` and still emit `final_verdict: keep` with reasoning like "overlays present but content is nice." Derive the verdict in caller code from the factual booleans, not from a model-emitted verdict field. Either drop the verdict field from the schema, or use it only as a diagnostic (log it but don't branch on it).
-10. **Identity verification is not visual.** Gemma can reliably answer "does this look like a hotel / airport / forest?" It cannot reliably answer "is this a specific named place?" — it doesn't recognise named entities. Pair visual triage with text metadata (caption + hashtags naming the target) before routing anywhere identity-tagged.
+10. **Identity verification is not visual.** Gemma can reliably answer "does this look like a kitchen / airport / forest?" It cannot reliably answer "is this a specific named place?" — it doesn't recognise named entities. Pair visual triage with text metadata (caption + hashtags naming the target) before routing anywhere identity-tagged.
 
 ## Proven prompt patterns
 
@@ -186,7 +186,7 @@ Tips for this use-case:
 - 4-bit quant: accept ~1–2 pp quality drop vs full precision. For high-stakes extraction, verify a sample manually.
 - No tool calling, no function calling, no web access.
 - Speech-only audio training — music / SFX / non-speech labelling is unreliable.
-- **Named-entity recognition is weak.** Gemma identifies object categories ("hotel room", "rooftop pool") reliably but mis-attributes specific brand / location identity. Use text metadata (captions, hashtags, the query that produced the result) for identity — never just the image.
+- **Named-entity recognition is weak.** Gemma identifies object categories ("kitchen", "bicycle") reliably but mis-attributes specific brand / location identity. Use text metadata (captions, hashtags, the query that produced the result) for identity — never just the image.
 - **Don't pair with tesseract + CJK for text-overlay detection.** Tried `tesseract --psm 11 -l eng+chi_sim+chi_tra` on video keyframes to catch overlays — hallucinated text on every frame by pattern-matching furniture shadows, tree branches, window frames as CJK strokes. 100% false-positive rate on photographic backgrounds. For "is there overlay text?" use Gemma vision — faster and accurate. Tesseract still works for clean-text OCR of signs/menus/documents (its original use case), just not for sparse-text detection on scenery.
 - **4-bit quant quirks observed on batch video-triage workloads** (not prompt bugs — verified against frame-count anchoring and explicit re-check instructions):
   - **Frame-index drift:** the model sometimes emits `end_frame` slightly past N (e.g. 17 with 15 frames). Clamp on the caller side: `end_frame = min(end_frame, N)` and discard segments with invalid ranges.

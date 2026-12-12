@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Mentor Mode — UserPromptSubmit hook. Re-anchors the classify-and-challenge
-# habit. Tuned 2026-05-17: fires ONLY when the prompt looks like a new
+# habit. Fires ONLY when the prompt looks like a new
 # initiative — a continuation or a quick question stays silent, to cut
-# per-prompt noise. Full rules: CLAUDE.md "## Mentor Mode" + rules/mentor-mode.md.
+# per-prompt noise. See the mentor-mode skill for the full rules.
+#
+# OPT-IN: this hook adds text to prompts, which costs tokens. It does nothing
+# unless the environment variable POWERS_MENTOR=1 is set.
 
 input=$(cat)
+[ "${POWERS_MENTOR:-}" = "1" ] || exit 0
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json-field.sh"
 prompt=$(json_field "$input" prompt)
 

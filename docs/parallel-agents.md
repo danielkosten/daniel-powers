@@ -1,8 +1,8 @@
 # Parallel agents — the worktree workflow
 
 **Status:** Reference. Written 2026-05-19. Decision record: `docs/adr/0017`.
-**Why this exists:** Daniel runs several agents at once, each building its own
-PR. They all shared one checkout — and a git checkout has exactly **one** branch,
+**Why this exists:** When you run several agents at once, each building its own
+PR, they all share one checkout — and a git checkout has exactly **one** branch,
 **one** working tree, **one** index. N agents in it stomp each other's branch
 and uncommitted edits; one agent's commit scoops another's work. This doc is the
 workflow that ends that.

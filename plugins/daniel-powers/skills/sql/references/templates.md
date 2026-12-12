@@ -1,14 +1,12 @@
-<!-- daniel-powers · reference for the `sql` skill · 2026-05-17 -->
+# Templates: SQL knowledge-loop artifacts
 
-# Templates — SQL knowledge-loop artifacts
-
-Concrete skeletons for the three artifacts in [SKILL.md](../SKILL.md) §E. Copy
-into a project and fill in its specifics. Create lazily — only when there is
+Concrete skeletons for the three artifacts in [SKILL.md](../SKILL.md) step E. Copy
+into a project and fill in its specifics. Create lazily, only when there is
 something real to record, never as empty scaffolding.
 
 ## `docs/data-dictionary.md`
 
-The reference a query author reads *before* querying. One section per table; the
+The reference a query author reads before querying. One section per table; the
 gotchas live beside the table they concern.
 
 ```markdown
@@ -21,23 +19,23 @@ last_reviewed: YYYY-MM-DD
 
 | Dataset | Granularity | Engine | Use case |
 |---|---|---|---|
-| `…` | one row per … | Postgres / Databricks / … | … |
+| `...` | one row per ... | Postgres / Databricks / ... | ... |
 
 ## <table name>
 
-- **Engine / location:** …
-- **Granularity:** one row per …
+- **Engine / location:** ...
+- **Granularity:** one row per ...
 - **Row count:** ~N  (as of YYYY-MM-DD)
-- **Key columns:** …
-- **Indexed / partition columns:** …   ← filter on these first
-- **Gotchas / anti-patterns:** e.g. `name` is unindexed — never `LIKE` on it;
-  `payload` is large JSON — never `SELECT *`.
+- **Key columns:** ...
+- **Indexed / partition columns:** ...   <- filter on these first
+- **Gotchas / anti-patterns:** e.g. `name` is unindexed, never `LIKE` on it;
+  `payload` is large JSON, never `SELECT *`.
 ```
 
-The `last_reviewed:` field is read by the `doc-staleness` hook — keep it current
-so the hook can flag the dictionary when it drifts.
+The `last_reviewed:` field is a manual freshness marker. Update it whenever you
+revisit the dictionary.
 
-## `sql/<query-name>.sql` — a catalog entry
+## `sql/<query-name>.sql`: a catalog entry
 
 Every vetted query is a runnable file, not prose. It opens with this header:
 
@@ -48,15 +46,15 @@ Every vetted query is a runnable file, not prose. It opens with this header:
 -- Returns:  ~<order of magnitude> rows
 ```
 
-## `sql/README.md` — the catalog index
+## `sql/README.md`: the catalog index
 
 One line per saved query, so you know what to reach for without opening each file.
 
 ```markdown
 # Query catalog
 
-One line per query. Keep current — this is "what do I reach for".
+One line per query. Keep current: this is "what do I reach for".
 
-- `bookings_by_month.sql` — monthly booking counts per client. (verified 2026-05-01)
-- `…`
+- `orders_by_month.sql`: monthly order counts per customer. (verified 2026-05-01)
+- `...`
 ```
