@@ -93,7 +93,7 @@ const say = (ok, label, detail) => { if (!ok) broken++; console.log(`  ${ok ? "o
 const engines = [];
 for (const name of engineNames) {
   if (!playwright[name]) { console.warn(`pagecheck: no such engine "${name}", skipping`); continue; }
-  try { engines.push([name, await playwright[name].launch()]); }
+  try { engines.push([name, await playwright[name].launch(name === "chromium" ? { args: ["--mute-audio"] } : {})]); }
   catch (e) {
     if (name === "webkit") console.warn(`pagecheck: webkit not installed — npx playwright install webkit (continuing without it)`);
     else throw e;
@@ -112,6 +112,17 @@ for (const [engineName, browser] of engines) {
     await page.addInitScript(() => {
       const made = window.__pcVideos = new Set(), make = Document.prototype.createElement;
       Document.prototype.createElement = function (tag, opts) { const e = make.call(this, tag, opts); if (String(tag).toLowerCase() === "video") made.add(e); return e; };
+      // Silent speakers: every check used to play the page's sound out loud, in both
+      // engines. The real element is always
+      // muted; the page still reads the muted state it set, so "hidden video is silent" still
+      // knows which video would be heard.
+      const P = HTMLMediaElement.prototype, mu = Object.getOwnPropertyDescriptor(P, "muted"), said = new WeakMap(), play = P.play;
+      const hush = m => { if (!said.has(m)) said.set(m, mu.get.call(m)); mu.set.call(m, true); };
+      Object.defineProperty(P, "muted", { configurable: true, enumerable: true,
+        get() { return said.has(this) ? said.get(this) : mu.get.call(this); },
+        set(v) { said.set(this, !!v); mu.set.call(this, true); } });
+      P.play = function () { hush(this); return play.apply(this, arguments); };
+      document.addEventListener("play", e => { if (e.target instanceof HTMLMediaElement) hush(e.target); }, true);
     }).catch(() => {});
     // Gathered as the run goes (at load, after each dialog, after each click): the reduced-motion
     // and settings checks reload the page, which forgets the videos a tap made.
@@ -915,9 +926,12 @@ for (const [engineName, browser] of engines) {
     for (const r of await cssRunning()) if (!running.includes(r)) running.push(r);
     // SMIL: only SMIL that is moving counts. A finished fill=freeze, begin="indefinite"
     // or hidden one changes nothing, so sample its target's box and paint three times.
+    // The box is read against its own svg: a page that scrolls while the samples are taken
+    // (WebKit restoring the scroll after the reload, the fold opened above) moves every
+    // box on screen, and failed a paused svg twice in one day (2026-12-12).
     const smil = await page.evaluate(async () => {
       const sel = "animate, animateTransform, animateMotion, set";
-      const look = t => { const r = t.getBoundingClientRect(), c = getComputedStyle(t); return [r.x, r.y, r.width, r.height, c.fill, c.stroke, c.opacity, c.transform].join("|"); };
+      const look = t => { const r = t.getBoundingClientRect(), o = (t.ownerSVGElement || t).getBoundingClientRect(), c = getComputedStyle(t); return [r.x - o.x, r.y - o.y, r.width, r.height, c.fill, c.stroke, c.opacity, c.transform].join("|"); };
       const live = [...document.querySelectorAll("svg")].filter(s => s.querySelector(sel) && !s.animationsPaused());
       const targets = live.map(s => [...s.querySelectorAll(sel)].map(n => n.parentElement));
       const first = targets.map(ts => ts.map(look));
@@ -926,7 +940,8 @@ for (const [engineName, browser] of engines) {
         await new Promise(r => setTimeout(r, wait));
         targets.forEach((ts, i) => ts.forEach((t, j) => { if (look(t) !== first[i][j]) moving.add(i); }));
       }
-      return [...moving].map(i => "SMIL in svg." + String(live[i].getAttribute("class") || "").slice(0, 20));
+      const all = [...document.querySelectorAll("svg")];
+      return [...moving].map(i => "SMIL in svg" + (live[i].getAttribute("class") ? "." + String(live[i].getAttribute("class")).slice(0, 20) : "") + (live[i].getAttribute("aria-label") ? ` "${live[i].getAttribute("aria-label").slice(0, 30)}"` : ` #${all.indexOf(live[i]) + 1} of ${all.length}`));
     });
     running.push(...smil);
     // An SVG in an <img> cannot be paused from outside, so any SMIL in one is reported.
@@ -1225,7 +1240,8 @@ for (const [engineName, browser] of engines) {
     // is not, one slow tap on it alone tells a dropped tap (fail) from marks that never follow a
     // click (skipped). Same never-click list as row 46.
     {
-      await page.waitForTimeout(600);
+      // let row 46's last switch settle first, on pages that mark a chosen control at all
+      if (await page.evaluate(() => !!document.querySelector("[aria-selected], [aria-current], [aria-pressed]")).catch(() => false)) await page.waitForTimeout(600);
       const groups = await page.evaluate(([risky, skip]) => {
         const re = new RegExp(risky, "i");
         const usable = e => {
